@@ -306,7 +306,7 @@ func (c *Client) embedOnce(ctx context.Context, model, input string) ([]float32,
 	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, err
 	}
-	if len(out.Data) == 0 {
+	if len(out.Data) == 0 || len(out.Data[0].Embedding) == 0 {
 		return nil, fmt.Errorf("no embedding returned")
 	}
 	return out.Data[0].Embedding, nil

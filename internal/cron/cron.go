@@ -687,7 +687,20 @@ func (s *Service) runJobByID(ctx context.Context, id string, force bool) (CronJo
 		}
 		latest.Jobs = n
 	} else {
-		latest.Jobs[jobIndex] = s.prepareJobLocked(jobToUpdate)
+		updated := s.prepareJobLocked(jobToUpdate)
+		// Running a job manually does not rearm its interval. Use the actual
+		// scheduler deadline, or retain a future deadline in a CLI-only service.
+		if updated.Enabled {
+			if eid, ok := s.entries[id]; ok && s.c != nil {
+				if next := s.c.Entry(eid).Next; !next.IsZero() {
+					ms := next.UnixMilli()
+					updated.State.NextRunAtMS = &ms
+				}
+			} else if next := jobToUpdate.State.NextRunAtMS; next != nil && *next > now {
+				updated.State.NextRunAtMS = next
+			}
+		}
+		latest.Jobs[jobIndex] = updated
 	}
 	if saveErr := s.save(latest); saveErr != nil {
 		log.Printf("cron save failed: %v", saveErr)
@@ -770,10 +783,10 @@ func (s *Service) armJobLocked(job CronJob) {
 	case KindCron:
 		spec := job.Schedule.Expr
 		id := job.ID
-		if tz := strings.TrimSpace(job.Schedule.TZ); tz != "" {
-			if _, err := time.LoadLocation(tz); err == nil {
-				spec = "CRON_TZ=" + tz + " " + spec
-			}
+		// An inline zone already controls the expression's next run. Adding
+		// a second prefix makes robfig treat it as a numeric time field.
+		if tz := strings.TrimSpace(job.Schedule.TZ); tz != "" && !strings.HasPrefix(spec, "CRON_TZ=") && !strings.HasPrefix(spec, "TZ=") {
+			spec = "CRON_TZ=" + tz + " " + spec
 		}
 		eid, err := s.c.AddFunc(spec, func() {
 			if _, e := s.runJobByID(s.ctx, id, false); e != nil && !errors.Is(e, ErrNotFound) {

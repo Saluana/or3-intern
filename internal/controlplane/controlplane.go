@@ -409,6 +409,21 @@ func (s *Service) GetJob(jobID string) (jobs.Snapshot, error) {
 	return snapshot, nil
 }
 
+// EmbeddingProfile identifies the model and vector space used for memory
+// writes, rebuilds and retrieval. The legacy API base can point at chat.
+func EmbeddingProfile(cfg config.Config) (model, fingerprint string) {
+	role := cfg.ModelRole(config.ModelRoleEmbeddings)
+	profile, ok := cfg.ProviderProfile(role.Primary.Provider)
+	if !ok {
+		return cfg.Provider.EmbedModel, providers.EmbeddingFingerprint(cfg.Provider.APIBase, cfg.Provider.EmbedModel, cfg.Provider.EmbedDimensions)
+	}
+	dimensions := role.EmbedDimensions
+	if dimensions <= 0 {
+		dimensions = profile.DefaultDimensions
+	}
+	return role.Primary.Model, providers.EmbeddingFingerprint(profile.APIBase, role.Primary.Model, dimensions)
+}
+
 func (s *Service) GetEmbeddingStatus(ctx context.Context) (EmbeddingStatusReport, error) {
 	cfg := s.configSnapshot()
 	database, err := s.requireDB()
@@ -423,15 +438,15 @@ func (s *Service) GetEmbeddingStatus(ctx context.Context) (EmbeddingStatusReport
 	if err != nil {
 		return EmbeddingStatusReport{}, err
 	}
-	currentFingerprint := providers.EmbeddingFingerprint(cfg.Provider.APIBase, cfg.Provider.EmbedModel, cfg.Provider.EmbedDimensions)
+	model, currentFingerprint := EmbeddingProfile(cfg)
 	health, err := database.CollectMemoryEmbeddingHealth(ctx, currentFingerprint)
 	if err != nil {
 		return EmbeddingStatusReport{}, err
 	}
 	docSync := memory.LatestDocSyncState()
-	status := deriveEmbeddingStatus(dims, storedFingerprint, currentFingerprint, health, strings.TrimSpace(cfg.Provider.EmbedModel))
+	status := deriveEmbeddingStatus(dims, storedFingerprint, currentFingerprint, health, model)
 	searchMode := "fts"
-	if strings.TrimSpace(cfg.Provider.EmbedModel) != "" {
+	if strings.TrimSpace(model) != "" {
 		searchMode = "hybrid"
 	}
 	lastDocSync := health.LastDocSyncAt
@@ -507,17 +522,18 @@ func (s *Service) RebuildEmbeddings(ctx context.Context, target string) (Embeddi
 	if target == "" {
 		target = "memory"
 	}
+	model, fingerprint := EmbeddingProfile(cfg)
 	result := EmbeddingRebuildResult{
 		Status:      "ok",
 		Target:      target,
-		Fingerprint: providers.EmbeddingFingerprint(cfg.Provider.APIBase, cfg.Provider.EmbedModel, cfg.Provider.EmbedDimensions),
+		Fingerprint: fingerprint,
 	}
-	if strings.TrimSpace(cfg.Provider.EmbedModel) == "" {
+	if strings.TrimSpace(model) == "" {
 		return EmbeddingRebuildResult{}, fmt.Errorf("provider.embedModel is not configured")
 	}
 	switch target {
 	case "memory":
-		count, skipped, err := rebuildMemoryEmbeddings(ctx, database, provider, cfg.Provider.EmbedModel, result.Fingerprint)
+		count, skipped, err := rebuildMemoryEmbeddings(ctx, database, provider, model, result.Fingerprint)
 		if err != nil {
 			return EmbeddingRebuildResult{}, err
 		}
@@ -531,7 +547,7 @@ func (s *Service) RebuildEmbeddings(ctx context.Context, target string) (Embeddi
 		result.DocsRebuilt = docsRebuilt
 		result.Skipped = append(result.Skipped, skipped...)
 	case "all":
-		count, skipped, err := rebuildMemoryEmbeddings(ctx, database, provider, cfg.Provider.EmbedModel, result.Fingerprint)
+		count, skipped, err := rebuildMemoryEmbeddings(ctx, database, provider, model, result.Fingerprint)
 		if err != nil {
 			return EmbeddingRebuildResult{}, err
 		}

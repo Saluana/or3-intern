@@ -16,9 +16,14 @@ func startMemoryConsolidation(ctx context.Context, cfg config.Config, d *db.DB, 
 		return nil, nil
 	}
 	embedRole := cfg.ModelRole(config.ModelRoleEmbeddings)
+	embedProvider := newEmbeddingProviderClient(cfg)
+	if embedProvider == nil {
+		embedRole.Primary.Model = ""
+	}
 	consolidator := &memory.Consolidator{
 		DB:                 d,
 		Provider:           newConsolidationProviderClient(cfg),
+		EmbedProvider:      embedProvider,
 		EmbedModel:         embedRole.Primary.Model,
 		EmbedFingerprint:   currentEmbedFingerprint(cfg),
 		ChatModel:          effectiveConsolidationModel(cfg),

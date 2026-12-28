@@ -270,8 +270,11 @@ func TestServiceEmbeddingStatusAndRebuild(t *testing.T) {
 	}))
 	defer providerServer.Close()
 	cfg := config.Default()
-	cfg.Provider.APIBase = providerServer.URL
+	cfg.Provider.APIBase = "https://chat.example"
 	cfg.Provider.EmbedModel = "text-embedding-3-small"
+	cfg.Providers["vectors"] = config.ProviderProfileConfig{APIBase: providerServer.URL, DefaultDimensions: 2}
+	cfg.ModelRouting.Embeddings = config.ModelRoleConfig{Primary: config.ModelRef{Provider: "vectors", Model: cfg.Provider.EmbedModel}}
+	wantFingerprint := providers.EmbeddingFingerprint(providerServer.URL, cfg.Provider.EmbedModel, 2)
 	provider := providers.New(providerServer.URL, "", 5*time.Second)
 	provider.HTTP = providerServer.Client()
 	cp := NewLocal(cfg, database, provider, nil, nil)
@@ -296,8 +299,24 @@ func TestServiceEmbeddingStatusAndRebuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetEmbeddingStatus after rebuild: %v", err)
 	}
+	if result.Fingerprint != wantFingerprint || status.CurrentEmbedFingerprint != wantFingerprint || status.StoredEmbedFingerprint != wantFingerprint {
+		t.Errorf("want embedding profile %q, got rebuild=%q current=%q stored=%q", wantFingerprint, result.Fingerprint, status.CurrentEmbedFingerprint, status.StoredEmbedFingerprint)
+	}
 	if status.MemoryVectorDims != 2 || strings.TrimSpace(status.CurrentEmbedFingerprint) == "" {
 		t.Fatalf("unexpected embedding status after rebuild: %#v", status)
+	}
+
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"embedding":[]}]}`))
+	}))
+	defer empty.Close()
+	cp.SetRuntimeConfig(cfg, providers.New(empty.URL, "", 5*time.Second))
+	if _, err := cp.RebuildEmbeddings(ctx, "memory"); err == nil {
+		t.Error("rebuild accepted an empty vector")
+	}
+	var size int
+	if err := database.SQL.QueryRowContext(ctx, "SELECT length(embedding) FROM memory_notes").Scan(&size); err != nil || size != 8 {
+		t.Errorf("expected previous vector to survive failed rebuild, size=%d err=%v", size, err)
 	}
 }
 

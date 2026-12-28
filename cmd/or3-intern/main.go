@@ -67,16 +67,8 @@ func effectiveConsolidationTimeout(cfg config.Config) time.Duration {
 }
 
 func currentEmbedFingerprint(cfg config.Config) string {
-	role := cfg.ModelRole(config.ModelRoleEmbeddings)
-	profile, ok := cfg.ProviderProfile(role.Primary.Provider)
-	if !ok {
-		return providers.EmbeddingFingerprint(cfg.Provider.APIBase, cfg.Provider.EmbedModel, cfg.Provider.EmbedDimensions)
-	}
-	dimensions := role.EmbedDimensions
-	if dimensions <= 0 {
-		dimensions = profile.DefaultDimensions
-	}
-	return providers.EmbeddingFingerprint(profile.APIBase, role.Primary.Model, dimensions)
+	_, fingerprint := controlplane.EmbeddingProfile(cfg)
+	return fingerprint
 }
 
 func effectiveConsolidationModel(cfg config.Config) string {

@@ -497,7 +497,6 @@ func (s *Service) Update(id string, job CronJob) (CronJob, error) {
 			job.Name = id
 		}
 		job = s.prepareJobLocked(job)
-		s.unarmJobLocked(id)
 		st.Jobs[i] = job
 		if err := s.save(st); err != nil {
 			return current, err
@@ -538,7 +537,6 @@ func (s *Service) SetEnabled(id string, enabled bool) (CronJob, error) {
 				return st.Jobs[i], err
 			}
 		}
-		s.unarmJobLocked(id)
 		st.Jobs[i].Enabled = enabled
 		st.Jobs[i].UpdatedAtMS = time.Now().UnixMilli()
 		st.Jobs[i] = s.prepareJobLocked(st.Jobs[i])
@@ -581,7 +579,6 @@ func (s *Service) removeLocked(id string) (bool, error) {
 	n := make([]CronJob, 0, len(st.Jobs))
 	for _, j := range st.Jobs {
 		if j.ID == id {
-			s.unarmJobLocked(id)
 			continue
 		}
 		n = append(n, j)
@@ -590,6 +587,7 @@ func (s *Service) removeLocked(id string) (bool, error) {
 	if err := s.save(st); err != nil {
 		return false, err
 	}
+	s.unarmJobLocked(id)
 	return true, nil
 }
 

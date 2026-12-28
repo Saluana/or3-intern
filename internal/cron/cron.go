@@ -783,10 +783,10 @@ func (s *Service) armJobLocked(job CronJob) {
 	case KindCron:
 		spec := job.Schedule.Expr
 		id := job.ID
-		if tz := strings.TrimSpace(job.Schedule.TZ); tz != "" {
-			if _, err := time.LoadLocation(tz); err == nil {
-				spec = "CRON_TZ=" + tz + " " + spec
-			}
+		// An inline zone already controls the expression's next run. Adding
+		// a second prefix makes robfig treat it as a numeric time field.
+		if tz := strings.TrimSpace(job.Schedule.TZ); tz != "" && !strings.HasPrefix(spec, "CRON_TZ=") && !strings.HasPrefix(spec, "TZ=") {
+			spec = "CRON_TZ=" + tz + " " + spec
 		}
 		eid, err := s.c.AddFunc(spec, func() {
 			if _, e := s.runJobByID(s.ctx, id, false); e != nil && !errors.Is(e, ErrNotFound) {

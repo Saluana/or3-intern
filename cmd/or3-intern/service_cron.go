@@ -59,14 +59,10 @@ func (s *serviceServer) handleCron(w http.ResponseWriter, r *http.Request) {
 				writeServiceJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 				return
 			}
-			if err := svc.Add(job); err != nil {
+			created, err := svc.Create(job)
+			if err != nil {
 				writeServiceJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 				return
-			}
-			jobs, _ := svc.List()
-			created := findServiceCronJob(jobs, job.ID)
-			if created == nil && len(jobs) > 0 {
-				created = &jobs[len(jobs)-1]
 			}
 			writeServiceJSON(w, http.StatusCreated, map[string]any{"job": created})
 		default:

@@ -416,27 +416,33 @@ func (s *Service) List() ([]CronJob, error) {
 
 // Add assigns missing identifiers, persists job, and arms it when possible.
 func (s *Service) Add(job CronJob) error {
+	_, err := s.Create(job)
+	return err
+}
+
+// Create returns the persisted job, including its generated ID and defaults.
+func (s *Service) Create(job CronJob) (CronJob, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	unlock, err := lockCronStore(s.path)
 	if err != nil {
-		return err
+		return CronJob{}, err
 	}
 	defer unlock()
 	st, err := s.load()
 	if err != nil {
-		return err
+		return CronJob{}, err
 	}
 	const maxJobs = 10000
 	if len(st.Jobs) >= maxJobs {
-		return fmt.Errorf("max job count reached (%d)", maxJobs)
+		return CronJob{}, fmt.Errorf("max job count reached (%d)", maxJobs)
 	}
 	job.Payload = NormalizePayload(job.Payload)
 	if err := ValidateSchedule(job.Schedule); err != nil {
-		return err
+		return CronJob{}, err
 	}
 	if err := ValidatePayload(job.Payload); err != nil {
-		return err
+		return CronJob{}, err
 	}
 	now := time.Now().UnixMilli()
 	job.CreatedAtMS = now
@@ -449,16 +455,16 @@ func (s *Service) Add(job CronJob) error {
 	}
 	for _, j := range st.Jobs {
 		if j.ID == job.ID {
-			return fmt.Errorf("job with id %s already exists", job.ID)
+			return CronJob{}, fmt.Errorf("job with id %s already exists", job.ID)
 		}
 	}
 	job = s.prepareJobLocked(job)
 	st.Jobs = append(st.Jobs, job)
 	if err := s.save(st); err != nil {
-		return err
+		return CronJob{}, err
 	}
 	s.armJobLocked(job)
-	return nil
+	return job, nil
 }
 
 // Update replaces an existing job while preserving its ID and creation time.

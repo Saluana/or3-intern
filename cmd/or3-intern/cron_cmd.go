@@ -92,19 +92,9 @@ func cronAdd(svc *cron.Service, args []string, stdout, stderr io.Writer) error {
 			job.Enabled = true
 		}
 	}
-	hadID := job.ID != ""
-	if err := svc.Add(job); err != nil {
+	job, err = svc.Create(job)
+	if err != nil {
 		return fmt.Errorf("add cron job: %w", err)
-	}
-	// If ID was auto-generated, find it from the list
-	if !hadID {
-		jobs, err := svc.List()
-		if err != nil {
-			return err
-		}
-		if len(jobs) > 0 {
-			job = jobs[len(jobs)-1]
-		}
 	}
 	renderCronJob(stdout, job)
 	return nil

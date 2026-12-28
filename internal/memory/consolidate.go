@@ -114,6 +114,7 @@ func consolidationToolChoice() any {
 type Consolidator struct {
 	DB               *db.DB
 	Provider         *providers.Client
+	EmbedProvider    *providers.Client // Defaults to Provider for single-client callers.
 	EmbedModel       string
 	EmbedFingerprint string
 	ChatModel        string
@@ -394,7 +395,7 @@ func (c *Consolidator) writeConsolidatedTranscript(ctx context.Context, sessionK
 	embedModel := c.EmbedModel
 	var embedding []byte
 	if embedModel != "" && summary != "" {
-		vec, embedErr := c.Provider.Embed(ctx, embedModel, summary)
+		vec, embedErr := c.embeddingClient().Embed(ctx, embedModel, summary)
 		if embedErr != nil {
 			log.Printf("consolidation embed failed: %v", embedErr)
 			embedding = make([]byte, 0)
@@ -741,6 +742,13 @@ func trimTo(s string, max int) string {
 // of TypedNoteInput ready to be written alongside the summary note.
 const maxConsolidationTypedEmbeds = 12
 
+func (c *Consolidator) embeddingClient() *providers.Client {
+	if c.EmbedProvider != nil {
+		return c.EmbedProvider
+	}
+	return c.Provider
+}
+
 func (c *Consolidator) embedExtraNotes(ctx context.Context, notes []db.TypedNoteInput) []db.TypedNoteInput {
 	if c == nil || c.Provider == nil || strings.TrimSpace(c.EmbedModel) == "" {
 		return notes
@@ -754,7 +762,7 @@ func (c *Consolidator) embedExtraNotes(ctx context.Context, notes []db.TypedNote
 		if text == "" {
 			continue
 		}
-		vec, err := c.Provider.Embed(ctx, c.EmbedModel, text)
+		vec, err := c.embeddingClient().Embed(ctx, c.EmbedModel, text)
 		if err != nil {
 			log.Printf("consolidation typed note embed failed: %v", err)
 			continue

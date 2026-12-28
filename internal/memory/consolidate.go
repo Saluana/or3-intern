@@ -423,8 +423,18 @@ func (c *Consolidator) writeConsolidatedTranscript(ctx context.Context, sessionK
 		w.CanonicalText = canonicalText
 	}
 	_, err = c.DB.WriteConsolidation(ctx, w)
-	if err != nil && len(embedding) >= 4 && isMemoryVectorProfileMismatchError(err) {
+	if isMemoryVectorProfileMismatchError(err) {
+		// A pass can produce embedded facts without an embedded summary.
 		wantDims := len(embedding) / 4
+		for _, note := range extraNotes {
+			if wantDims > 0 {
+				break
+			}
+			wantDims = len(note.Embedding) / 4
+		}
+		if wantDims == 0 {
+			return fmt.Errorf("consolidation write: %w", err)
+		}
 		if rebuildErr := c.DB.RebuildMemoryVecIndexWithProfile(ctx, wantDims, c.EmbedFingerprint); rebuildErr != nil {
 			return fmt.Errorf("consolidation write: %w (rebuild failed: %v)", err, rebuildErr)
 		}

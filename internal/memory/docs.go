@@ -365,7 +365,7 @@ func (r *DocRetriever) RetrieveDocs(ctx context.Context, scopeKey, query string,
 			Path:    DocDisplayPath(path),
 			Title:   title,
 			Excerpt: excerptText(text, 500),
-			Score:   1.0 / (1.0 + rank),
+			Score:   ftsScore(rank),
 		})
 	}
 	return out, rows.Err()

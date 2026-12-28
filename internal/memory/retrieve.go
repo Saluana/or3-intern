@@ -159,8 +159,7 @@ func (r *Retriever) retrieveCandidates(ctx context.Context, sessionKey, query st
 				a.kind = f.Kind
 			}
 		}
-		// bm25 lower is better. Convert to a positive "higher is better".
-		a.f = 1.0 / (1.0 + f.Rank)
+		a.f = ftsScore(f.Rank)
 		if f.CreatedAt > a.createdAt {
 			a.createdAt = f.CreatedAt
 		}
@@ -293,6 +292,12 @@ func logDocRetrievalWarning(err error) {
 	}
 	lastDocRetrievalWarn = time.Now()
 	log.Printf("doc retrieval degraded: %v", err)
+}
+
+// SQLite FTS5 returns negative BM25 ranks, with stronger matches farther
+// below zero. Keep the score positive and bounded even across rank -1.
+func ftsScore(rank float64) float64 {
+	return 1 / (1 + math.Exp(rank))
 }
 
 func searchFTSWithFallback(ctx context.Context, d *db.DB, sessionKey, query string, k int) ([]db.FTSCandidate, error) {

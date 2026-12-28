@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"or3-intern/internal/requestctx"
 	"os"
 	"os/signal"
@@ -922,6 +923,14 @@ func runWorkers(ctx context.Context, b *bus.Bus, turnOrchestrator *app.RunnerTur
 				} else {
 					ev = next
 				}
+				var heartbeatDone func()
+				if ev.Type == bus.EventHeartbeat {
+					// Keep the worker callback out of JSON runner metadata and
+					// leave other subscribers' copies of the event untouched.
+					heartbeatDone, _ = ev.Meta[heartbeat.MetaKeyDone].(func())
+					ev.Meta = maps.Clone(ev.Meta)
+					delete(ev.Meta, heartbeat.MetaKeyDone)
+				}
 				stopTyping := func() {}
 				if ev.Channel != "cli" && channelManager != nil {
 					stopTyping = channelManager.StartTyping(cctx, ev.Channel, "", ev.Meta)
@@ -947,11 +956,18 @@ func runWorkers(ctx context.Context, b *bus.Bus, turnOrchestrator *app.RunnerTur
 						deliverChannelRuntimeError(cctx, channelManager, ev, err)
 						log.Printf("handle event failed: type=%s session=%s err=%v", ev.Type, ev.SessionKey, err)
 					}
+				} else if heartbeatDone != nil {
+					// Heartbeats have no reply channel. Keep the overlap guard
+					// until the runner finishes or the service shuts down.
+					turnOrchestrator.WaitForTurnResult(ctx, result)
 				} else if ev.Channel != "cli" && turnOrchestrator != nil {
 					deliverChannelTurnResult(cctx, channelManager, ev, turnOrchestrator, result)
 				}
 				stopTyping()
 				cancel()
+				if heartbeatDone != nil {
+					heartbeatDone()
+				}
 			}
 		}()
 	}

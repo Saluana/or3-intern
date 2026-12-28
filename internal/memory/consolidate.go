@@ -637,19 +637,11 @@ func extractJSON(s string) string {
 	if start < 0 {
 		return ""
 	}
-	depth := 0
-	for i := start; i < len(s); i++ {
-		switch s[i] {
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth == 0 {
-				return s[start : i+1]
-			}
-		}
+	var object json.RawMessage
+	if err := json.NewDecoder(strings.NewReader(s[start:])).Decode(&object); err != nil {
+		return ""
 	}
-	return ""
+	return string(object)
 }
 
 // sanitizeItems trims whitespace from each item, drops empties, caps length,

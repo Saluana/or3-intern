@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"or3-intern/internal/db"
 	"or3-intern/internal/scope"
@@ -559,10 +560,12 @@ func normalizeFTSQuery(q string) string {
 	if q == "" {
 		return ""
 	}
-	// simple: split on spaces, quote terms that contain punctuation
+	// Quote punctuation per term so FTS5 keeps implicit AND between words.
 	parts := strings.Fields(q)
 	for i, p := range parts {
-		if strings.ContainsAny(p, `":*()-`) {
+		if strings.ContainsFunc(p, func(r rune) bool {
+			return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		}) {
 			parts[i] = `"` + strings.ReplaceAll(p, `"`, `""`) + `"`
 		}
 	}

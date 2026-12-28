@@ -687,7 +687,20 @@ func (s *Service) runJobByID(ctx context.Context, id string, force bool) (CronJo
 		}
 		latest.Jobs = n
 	} else {
-		latest.Jobs[jobIndex] = s.prepareJobLocked(jobToUpdate)
+		updated := s.prepareJobLocked(jobToUpdate)
+		// Running a job manually does not rearm its interval. Use the actual
+		// scheduler deadline, or retain a future deadline in a CLI-only service.
+		if updated.Enabled {
+			if eid, ok := s.entries[id]; ok && s.c != nil {
+				if next := s.c.Entry(eid).Next; !next.IsZero() {
+					ms := next.UnixMilli()
+					updated.State.NextRunAtMS = &ms
+				}
+			} else if next := jobToUpdate.State.NextRunAtMS; next != nil && *next > now {
+				updated.State.NextRunAtMS = next
+			}
+		}
+		latest.Jobs[jobIndex] = updated
 	}
 	if saveErr := s.save(latest); saveErr != nil {
 		log.Printf("cron save failed: %v", saveErr)

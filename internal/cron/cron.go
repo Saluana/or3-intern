@@ -328,19 +328,22 @@ func (s *Service) Start() error {
 		return nil
 	}
 
-	s.ctx, s.cancel = context.WithCancel(context.Background())
-
-	s.c = cron.New(cron.WithSeconds(), cron.WithParser(cron.NewParser(cron.SecondOptional|cron.Minute|cron.Hour|cron.Dom|cron.Month|cron.Dow|cron.Descriptor)))
 	st, err := s.load()
 	if err != nil {
 		return err
 	}
 	for i := range st.Jobs {
 		st.Jobs[i] = s.prepareJobLocked(st.Jobs[i])
-		s.armJobLocked(st.Jobs[i])
 	}
 	if err := s.save(st); err != nil {
 		return err
+	}
+
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+
+	s.c = cron.New(cron.WithSeconds(), cron.WithParser(cron.NewParser(cron.SecondOptional|cron.Minute|cron.Hour|cron.Dom|cron.Month|cron.Dow|cron.Descriptor)))
+	for _, job := range st.Jobs {
+		s.armJobLocked(job)
 	}
 	s.c.Start()
 	return nil

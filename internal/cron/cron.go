@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -635,7 +637,15 @@ func (s *Service) runJobByID(ctx context.Context, id string, force bool) (CronJo
 	unlock()
 	s.mu.Unlock()
 
-	result, err := s.runner(ctx, jobToRun)
+	// A runner may add metadata while preparing its request. Keep the
+	// persisted definition intact for the comparison after dispatch.
+	dispatch := jobToRun
+	if run := jobToRun.Payload.AgentRun; run != nil {
+		copied := *run
+		copied.Meta = maps.Clone(run.Meta)
+		dispatch.Payload.AgentRun = &copied
+	}
+	result, err := s.runner(ctx, dispatch)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -665,6 +675,13 @@ func (s *Service) runJobByID(ctx context.Context, id string, force bool) (CronJo
 		return jobToRun, err
 	}
 	jobToUpdate := latest.Jobs[jobIndex]
+	// Updates and removals can run while the runner holds no store lock.
+	// Compare the definition too: timestamps only have millisecond precision.
+	original := jobToRun
+	original.State = jobToUpdate.State
+	if !reflect.DeepEqual(original, jobToUpdate) {
+		return jobToRun, err
+	}
 	now := s.nowTime().UnixMilli()
 	jobToUpdate.State.LastRunAtMS = &now
 	if err != nil {

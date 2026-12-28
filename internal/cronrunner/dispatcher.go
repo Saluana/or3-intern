@@ -3,6 +3,7 @@ package cronrunner
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	"or3-intern/internal/bus"
@@ -61,6 +62,9 @@ func (d Dispatcher) enqueueRunnerRun(ctx context.Context, job cron.CronJob, payl
 	if strings.TrimSpace(sessionKey) == "" {
 		sessionKey = d.DefaultSessionKey
 	}
+	meta := make(map[string]any, len(run.Meta)+1)
+	maps.Copy(meta, run.Meta)
+	meta["trigger_kind"] = string(bus.EventCron)
 	req := runners.RunnerRunRequest{
 		ParentSessionKey: sessionKey,
 		RunnerID:         run.RunnerID,
@@ -71,7 +75,7 @@ func (d Dispatcher) enqueueRunnerRun(ctx context.Context, job cron.CronJob, payl
 		Mode:             run.Mode,
 		Isolation:        run.Isolation,
 		MaxTurns:         run.MaxTurns,
-		Meta:             run.Meta,
+		Meta:             meta,
 	}
 	if d.Preparer != nil {
 		req = d.Preparer.PrepareRunnerRunRequest(ctx, req)

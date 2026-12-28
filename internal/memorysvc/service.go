@@ -21,7 +21,6 @@ const (
 	defaultRecentMax   = 240
 	maxSearchTopK      = 25
 	maxQueryLen        = 4000
-	maxNoteLen         = 16000
 )
 
 // Service performs scoped memory reads and writes without the generic tool registry.
@@ -145,9 +144,6 @@ func (s *Service) AddNote(ctx context.Context, req AddNoteRequest) (AddNoteRespo
 	text := strings.TrimSpace(req.Text)
 	if text == "" {
 		return AddNoteResponse{}, fmt.Errorf("empty text")
-	}
-	if len(text) > maxNoteLen {
-		text = text[:maxNoteLen]
 	}
 	if err := memory.ValidateNoteText(text); err != nil {
 		return AddNoteResponse{}, err

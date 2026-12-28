@@ -597,10 +597,10 @@ func (s *Service) removeLocked(id string) (bool, error) {
 //
 // When force is false, disabled jobs are skipped and reported as not run.
 func (s *Service) RunNow(ctx context.Context, id string, force bool) (CronJob, error) {
-	return s.runJobByID(ctx, id, force)
+	return s.runJobByID(ctx, id, force, nil)
 }
 
-func (s *Service) runJobByID(ctx context.Context, id string, force bool) (CronJob, error) {
+func (s *Service) runJobByID(ctx context.Context, id string, force bool, scheduled *CronSchedule) (CronJob, error) {
 	s.mu.Lock()
 	unlock, err := lockCronStore(s.path)
 	if err != nil {
@@ -626,6 +626,12 @@ func (s *Service) runJobByID(ctx context.Context, id string, force bool) (CronJo
 		unlock()
 		s.mu.Unlock()
 		return CronJob{}, ErrNotFound
+	}
+	// A timer may already be queued when Stop or Update disarms it.
+	if scheduled != nil && (s.c == nil || s.ctx != ctx || jobToRun.Schedule != *scheduled) {
+		unlock()
+		s.mu.Unlock()
+		return jobToRun, nil
 	}
 	if !force && !jobToRun.Enabled {
 		unlock()
@@ -736,6 +742,12 @@ func (s *Service) armJobLocked(job CronJob) {
 		log.Printf("cron payload invalid: id=%s err=%v", job.ID, err)
 		return
 	}
+	ctx, id, schedule := s.ctx, job.ID, job.Schedule
+	run := func() {
+		if _, err := s.runJobByID(ctx, id, false, &schedule); err != nil && !errors.Is(err, ErrNotFound) {
+			log.Printf("cron runner error: id=%s err=%v", id, err)
+		}
+	}
 	switch job.Schedule.Kind {
 	case KindAt:
 		at := time.UnixMilli(job.Schedule.AtMS)
@@ -743,12 +755,7 @@ func (s *Service) armJobLocked(job CronJob) {
 		if dur <= 0 {
 			return
 		}
-		id := job.ID
-		s.timers[id] = s.afterFunc(dur, func() {
-			if _, err := s.runJobByID(s.ctx, id, false); err != nil && !errors.Is(err, ErrNotFound) {
-				log.Printf("cron runner error: id=%s err=%v", id, err)
-			}
-		})
+		s.timers[id] = s.afterFunc(dur, run)
 	case KindEvery:
 		sec := int64(job.Schedule.EveryMS / 1000)
 		if sec <= 0 {
@@ -756,12 +763,7 @@ func (s *Service) armJobLocked(job CronJob) {
 			return
 		}
 		spec := "@every " + (time.Duration(sec) * time.Second).String()
-		id := job.ID
-		eid, err := s.c.AddFunc(spec, func() {
-			if _, e := s.runJobByID(s.ctx, id, false); e != nil && !errors.Is(e, ErrNotFound) {
-				log.Printf("cron runner error: id=%s err=%v", id, e)
-			}
-		})
+		eid, err := s.c.AddFunc(spec, run)
 		if err == nil {
 			s.entries[id] = eid
 		} else {
@@ -769,17 +771,12 @@ func (s *Service) armJobLocked(job CronJob) {
 		}
 	case KindCron:
 		spec := job.Schedule.Expr
-		id := job.ID
 		if tz := strings.TrimSpace(job.Schedule.TZ); tz != "" {
 			if _, err := time.LoadLocation(tz); err == nil {
 				spec = "CRON_TZ=" + tz + " " + spec
 			}
 		}
-		eid, err := s.c.AddFunc(spec, func() {
-			if _, e := s.runJobByID(s.ctx, id, false); e != nil && !errors.Is(e, ErrNotFound) {
-				log.Printf("cron runner error: id=%s err=%v", id, e)
-			}
-		})
+		eid, err := s.c.AddFunc(spec, run)
 		if err == nil {
 			s.entries[id] = eid
 		} else {

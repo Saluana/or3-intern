@@ -678,6 +678,9 @@ func (d *DB) SearchVecScopeFallback(ctx context.Context, sessionKey string, quer
 		        created_at, kind, status, importance, confidence, expires_at, use_count, last_used_at
 		 FROM memory_notes
 		 WHERE session_key=? AND typeof(embedding)='blob' AND length(embedding)=?
+		   AND embed_fingerprint = COALESCE(
+		       (SELECT NULLIF(embed_fingerprint, '') FROM memory_vec_meta WHERE id=1),
+		       embed_fingerprint)
 		 ORDER BY distance ASC
 		 LIMIT ?`,
 		queryVec, normalizeMemorySession(sessionKey), len(queryVec), k)

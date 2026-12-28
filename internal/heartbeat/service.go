@@ -236,26 +236,22 @@ func LoadTasksFile(configPath, workspaceDir string) (string, string, error) {
 func HasActiveInstructions(text string) bool {
 	inComment := false
 	for _, line := range strings.Split(text, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-		if inComment {
-			if strings.Contains(trimmed, "-->") {
-				inComment = false
+		var visible strings.Builder
+		for line != "" {
+			if inComment {
+				_, rest, closed := strings.Cut(line, "-->")
+				inComment = !closed
+				line = rest
+				continue
 			}
-			continue
+			prefix, rest, opened := strings.Cut(line, "<!--")
+			visible.WriteString(prefix)
+			inComment = opened
+			line = rest
 		}
-		if strings.HasPrefix(trimmed, "<!--") {
-			if !strings.Contains(trimmed, "-->") {
-				inComment = true
-			}
-			continue
+		if trimmed := strings.TrimSpace(visible.String()); trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			return true
 		}
-		if strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		return true
 	}
 	return false
 }

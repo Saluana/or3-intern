@@ -98,7 +98,10 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (SearchResponse
 	if topK > maxSearchTopK {
 		topK = maxSearchTopK
 	}
-	scopeKey := resolveScope(req.SessionKey, req.GlobalOnly)
+	scopeKey, err := s.resolveScope(ctx, req.SessionKey, req.GlobalOnly)
+	if err != nil {
+		return SearchResponse{}, err
+	}
 	var warning string
 	var queryVec []float32
 	if s.Provider != nil {
@@ -152,6 +155,10 @@ func (s *Service) AddNote(ctx context.Context, req AddNoteRequest) (AddNoteRespo
 	if err := memory.ValidateNoteText(text); err != nil {
 		return AddNoteResponse{}, err
 	}
+	scopeKey, err := s.resolveScope(ctx, req.SessionKey, req.GlobalOnly)
+	if err != nil {
+		return AddNoteResponse{}, err
+	}
 	var embedding []byte
 	var warning string
 	if s.Provider != nil {
@@ -168,7 +175,7 @@ func (s *Service) AddNote(ctx context.Context, req AddNoteRequest) (AddNoteRespo
 	if req.SourceMessageID > 0 {
 		src = sql.NullInt64{Int64: req.SourceMessageID, Valid: true}
 	}
-	id, err := s.DB.InsertMemoryNoteTyped(ctx, resolveScope(req.SessionKey, req.GlobalOnly), db.TypedNoteInput{
+	id, err := s.DB.InsertMemoryNoteTyped(ctx, scopeKey, db.TypedNoteInput{
 		Text:             text,
 		Embedding:        embedding,
 		EmbedFingerprint: s.EmbedFingerprint,
@@ -190,7 +197,11 @@ func (s *Service) GetPinned(ctx context.Context, sessionKey, key string, globalO
 	if s == nil || s.DB == nil {
 		return nil, fmt.Errorf("memory service unavailable")
 	}
-	pinned, err := s.DB.GetPinned(ctx, resolveScope(sessionKey, globalOnly))
+	scopeKey, err := s.resolveScope(ctx, sessionKey, globalOnly)
+	if err != nil {
+		return nil, err
+	}
+	pinned, err := s.DB.GetPinned(ctx, scopeKey)
 	if err != nil {
 		return nil, err
 	}
@@ -236,18 +247,19 @@ func (s *Service) SetPinned(ctx context.Context, req SetPinnedRequest) error {
 	if err := memory.ValidatePinContent(content); err != nil {
 		return err
 	}
-	return s.DB.UpsertPinned(ctx, resolveScope(req.SessionKey, req.GlobalOnly), key, content)
+	scopeKey, err := s.resolveScope(ctx, req.SessionKey, req.GlobalOnly)
+	if err != nil {
+		return err
+	}
+	return s.DB.UpsertPinned(ctx, scopeKey, key, content)
 }
 
-func resolveScope(sessionKey string, globalOnly bool) string {
-	if globalOnly {
-		return scope.GlobalMemoryScope
-	}
+func (s *Service) resolveScope(ctx context.Context, sessionKey string, globalOnly bool) (string, error) {
 	sessionKey = strings.TrimSpace(sessionKey)
-	if sessionKey == "" {
-		return scope.GlobalMemoryScope
+	if globalOnly || sessionKey == "" || sessionKey == scope.GlobalMemoryScope {
+		return scope.GlobalMemoryScope, nil
 	}
-	return sessionKey
+	return s.DB.ResolveScopeKey(ctx, sessionKey)
 }
 
 func compactText(text string, maxChars int) string {

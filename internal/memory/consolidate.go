@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"unicode/utf8"
 
 	"or3-intern/internal/db"
 	"or3-intern/internal/providers"
@@ -281,7 +282,7 @@ func (c *Consolidator) RunOnce(ctx context.Context, sessionKey string, historyMa
 		if adaptiveTriggerChars <= 0 {
 			adaptiveTriggerChars = 1
 		}
-		if len(msgs) >= maxMessages || len(transcript) >= adaptiveTriggerChars {
+		if len(msgs) >= maxMessages || utf8.RuneCountInString(transcript) >= adaptiveTriggerChars {
 			shouldConsolidate = true
 		}
 	}
@@ -317,6 +318,7 @@ var (
 func buildConsolidationTranscript(msgs []db.ConsolidationMessage, maxInputChars int) (string, int64) {
 	var sb strings.Builder
 	var lastIncludedID int64
+	remaining := maxInputChars
 	for _, m := range msgs {
 		// Skip tool messages – they're noisy and usually captured by the surrounding turns.
 		if m.Role == "tool" {
@@ -326,21 +328,21 @@ func buildConsolidationTranscript(msgs []db.ConsolidationMessage, maxInputChars 
 		if content == "" {
 			continue
 		}
-		line := m.Role + ": " + content
-		if sb.Len()+len(line)+1 > maxInputChars {
+		prefix := m.Role + ": "
+		length := utf8.RuneCountInString(prefix) + utf8.RuneCountInString(content)
+		if length > remaining {
 			if sb.Len() == 0 {
-				remaining := maxInputChars - len(m.Role) - 3
-				if remaining > 0 {
-					line = m.Role + ": " + content[:remaining] + "…"
-					sb.WriteString(line)
-					sb.WriteString("\n")
-					lastIncludedID = m.ID
+				available := remaining - utf8.RuneCountInString(prefix) - 1
+				if available > 0 {
+					return prefix + firstChars(content, available) + "…", m.ID
 				}
 			}
 			break
 		}
-		sb.WriteString(line)
+		sb.WriteString(prefix)
+		sb.WriteString(content)
 		sb.WriteString("\n")
+		remaining -= length + 1
 		lastIncludedID = m.ID
 	}
 	return strings.TrimSpace(sb.String()), lastIncludedID
@@ -665,8 +667,8 @@ func sanitizeItems(items []string) []string {
 		if item == "" {
 			continue
 		}
-		if len(item) > maxConsolidationItemLen {
-			item = strings.TrimSpace(item[:maxConsolidationItemLen]) + "..."
+		if clipped := firstChars(item, maxConsolidationItemLen); clipped != item {
+			item = strings.TrimSpace(clipped) + "..."
 		}
 		out = append(out, item)
 		if len(out) >= maxConsolidationItems {
@@ -682,6 +684,7 @@ func sanitizeItems(items []string) []string {
 func buildCanonicalPinnedText(existing string, prefs, facts []string) string {
 	var sb strings.Builder
 	seen := map[string]struct{}{}
+	remaining := 2500
 	normalizeLine := func(s string) string {
 		s = strings.TrimSpace(strings.TrimPrefix(s, "- "))
 		s = strings.ToLower(strings.Join(strings.Fields(s), " "))
@@ -697,9 +700,11 @@ func buildCanonicalPinnedText(existing string, prefs, facts []string) string {
 			return true
 		}
 		formatted := "- " + line
-		if sb.Len()+len(formatted)+1 > 2500 {
+		length := utf8.RuneCountInString(formatted) + 1
+		if length > remaining {
 			return false
 		}
+		remaining -= length
 		if sb.Len() > 0 {
 			sb.WriteString("\n")
 		}
@@ -730,10 +735,20 @@ func buildCanonicalPinnedText(existing string, prefs, facts []string) string {
 	return strings.TrimSpace(sb.String())
 }
 
+func firstChars(s string, max int) string {
+	for i := range s {
+		if max == 0 {
+			return s[:i]
+		}
+		max--
+	}
+	return s
+}
+
 func trimTo(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if max > 0 && len(s) > max {
-		return strings.TrimSpace(s[:max])
+		return strings.TrimSpace(firstChars(s, max))
 	}
 	return s
 }

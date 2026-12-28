@@ -305,6 +305,19 @@ func TestServiceEmbeddingStatusAndRebuild(t *testing.T) {
 	if status.MemoryVectorDims != 2 || strings.TrimSpace(status.CurrentEmbedFingerprint) == "" {
 		t.Fatalf("unexpected embedding status after rebuild: %#v", status)
 	}
+
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"embedding":[]}]}`))
+	}))
+	defer empty.Close()
+	cp.SetRuntimeConfig(cfg, providers.New(empty.URL, "", 5*time.Second))
+	if _, err := cp.RebuildEmbeddings(ctx, "memory"); err == nil {
+		t.Error("rebuild accepted an empty vector")
+	}
+	var size int
+	if err := database.SQL.QueryRowContext(ctx, "SELECT length(embedding) FROM memory_notes").Scan(&size); err != nil || size != 8 {
+		t.Errorf("expected previous vector to survive failed rebuild, size=%d err=%v", size, err)
+	}
 }
 
 func TestServiceAuditStatusAndVerify(t *testing.T) {

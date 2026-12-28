@@ -44,6 +44,11 @@ func NewWithPreparer(b *bus.Bus, defaultSessionKey string, runner RunnerRunEnque
 }
 
 func (d Dispatcher) Run(ctx context.Context, job cron.CronJob) (cron.RunResult, error) {
+	// Manual runs can load an existing store without starting the scheduler.
+	job.Payload = cron.NormalizePayload(job.Payload)
+	if err := cron.ValidatePayload(job.Payload); err != nil {
+		return cron.RunResult{}, err
+	}
 	switch job.Payload.Kind {
 	case cron.PayloadRunnerRun:
 		return d.enqueueRunnerRun(ctx, job, job.Payload)

@@ -720,6 +720,14 @@ func (s *Service) prepareJobLocked(job CronJob) CronJob {
 	return job
 }
 
+// Unlike cron's @every descriptor, a fixed interval keeps fractional seconds
+// and does not round the first tick down to a wall-clock second.
+type fixedInterval time.Duration
+
+func (d fixedInterval) Next(t time.Time) time.Time {
+	return t.Add(time.Duration(d))
+}
+
 func (s *Service) armJobLocked(job CronJob) {
 	if s.c == nil {
 		return
@@ -750,23 +758,13 @@ func (s *Service) armJobLocked(job CronJob) {
 			}
 		})
 	case KindEvery:
-		sec := int64(job.Schedule.EveryMS / 1000)
-		if sec <= 0 {
-			log.Printf("cron schedule invalid: id=%s every_ms=%d must be >= 1000", job.ID, job.Schedule.EveryMS)
-			return
-		}
-		spec := "@every " + (time.Duration(sec) * time.Second).String()
+		interval := fixedInterval(time.Duration(job.Schedule.EveryMS) * time.Millisecond)
 		id := job.ID
-		eid, err := s.c.AddFunc(spec, func() {
+		s.entries[id] = s.c.Schedule(interval, cron.FuncJob(func() {
 			if _, e := s.runJobByID(s.ctx, id, false); e != nil && !errors.Is(e, ErrNotFound) {
 				log.Printf("cron runner error: id=%s err=%v", id, e)
 			}
-		})
-		if err == nil {
-			s.entries[id] = eid
-		} else {
-			log.Printf("cron schedule add failed: id=%s spec=%s err=%v", id, spec, err)
-		}
+		}))
 	case KindCron:
 		spec := job.Schedule.Expr
 		id := job.ID
@@ -849,6 +847,9 @@ func ValidateSchedule(schedule CronSchedule) error {
 	case KindEvery:
 		if schedule.EveryMS < 1000 {
 			return fmt.Errorf("every_ms must be at least 1000 (1 second)")
+		}
+		if schedule.EveryMS > int64((1<<63-1)/time.Millisecond) {
+			return fmt.Errorf("every_ms exceeds the maximum interval")
 		}
 	case KindCron:
 		if strings.TrimSpace(schedule.Expr) == "" {

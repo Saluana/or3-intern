@@ -346,8 +346,8 @@ func TestOr3NetCompatibilityFixtures_Responses(t *testing.T) {
 		database, cleanup := openServiceTestDB(t)
 		defer cleanup()
 		cfg := config.Default()
-		cfg.Provider.APIBase = "http://provider.example"
-		cfg.Provider.EmbedModel = "text-embedding-3-small"
+		cfg.Providers["fixture"] = config.ProviderProfileConfig{APIBase: "http://provider.example"}
+		cfg.ModelRouting.Embeddings = config.ModelRoleConfig{Primary: config.ModelRef{Provider: "fixture", Model: "text-embedding-3-small"}}
 		server := &serviceServer{config: cfg, database: database, jobs: jobs.NewRegistry(time.Minute, 32)}
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/internal/v1/embeddings/status", nil)
